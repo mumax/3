@@ -81,6 +81,76 @@ select {
     font-size: 8px;
 }
 
+#gpu-benchmark {
+    max-width: 900px;
+}
+
+#gpu-benchmark-status:empty {
+    display: none;
+}
+
+.gpu-benchmark-controls {
+    margin: 0;
+}
+
+.gpu-slider-row {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.gpu-size-control {
+    position: relative;
+    flex: 1;
+    min-width: 180px;
+    padding-top: 2.1rem;
+    margin-bottom: 0;
+}
+
+#gpu-size-label {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: max-content;
+    white-space: pre;
+    text-align: center;
+    font-size: 0.8em;
+    line-height: 1.1;
+}
+
+#gpu-size {
+    display: block;
+    width: 100%;
+    margin: 0;
+}
+
+#compare-gpus {
+    margin: 0;
+    white-space: nowrap;
+    transform: translateY(20px);
+}
+
+.gpu-chart {
+    height: 540px;
+    margin: 5px 0 20px;
+}
+
+#gpu-size-chart {
+    cursor: crosshair;
+    touch-action: none;
+}
+
+@media (max-width: 600px) {
+    .gpu-slider-row {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    #compare-gpus {
+        align-self: flex-start;
+    }
+}
+
 #deprecated-page {
     font-size: 16px;
     color: red;
@@ -158,6 +228,10 @@ select {
 
 .pure-button {
     margin-bottom: 5px;
+}
+
+.pure-slider {
+    accent-color: #90c;
 }
 
 #mumaxplusbutton {

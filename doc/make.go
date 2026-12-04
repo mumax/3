@@ -28,6 +28,7 @@ func main() {
 	buildDir = *flag_builddir + "/"
 
 	buildAPI()
+	check(generateGPUBenchmarkJSON(path.Join(buildDir, "gpus.json")))
 
 	// read template
 	b, err := os.ReadFile(path.Join(templateDir, "examples-template.html"))
@@ -47,7 +48,6 @@ func main() {
 
 	renderAPI()
 
-	postProcessGPUsSVG()
 	createIndexPage()
 	createDownloadPage()
 	createHeaderPage()
@@ -60,7 +60,9 @@ func createIndexPage() {
 	templ := template.Must(template.New("guid").Parse(string(b)))
 	f, err2 := os.OpenFile(path.Join(buildDir, "index.html"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0666)
 	check(err2)
-	state := &State{}
+	gpuBenchmarkJSON, err := os.ReadFile(path.Join(buildDir, "gpus.json"))
+	check(err)
+	state := &State{GPUBenchmarkData: string(gpuBenchmarkJSON)}
 	check(templ.Execute(f, state))
 }
 
@@ -87,7 +89,8 @@ func createHeaderPage() {
 }
 
 type State struct {
-	count int
+	count            int
+	GPUBenchmarkData string
 }
 
 func (s *State) Example(in string) string {

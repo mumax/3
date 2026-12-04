@@ -82,21 +82,45 @@ run(10e-9)
 
 
 
-	<div style="width:min(70%, 900px);">
+	<div style="width:80%;">
 
 		<h2>GPU/driver requirements</h2>
 		<p>mumax<sup>3</sup> is cross-platform and runs on Linux, Windows and Mac platforms. You need an NVIDIA GPU with compute capability 5.0 or higher, as listed <a href="http://developer.nvidia.com/cuda-gpus">here</a>.
 			You also need to use NVIDIA's proprietary graphics driver, which may already be installed on your system. The benchmark below may guide your GPU choice.</p>
 		<figure>
-			<embed type="image/svg+xml" src="gpus.svg" width=900 />
+			<div id="gpu-benchmark">
+				<p id="gpu-benchmark-status" role="status">Loading GPU benchmark data...</p>
+				<script id="gpu-benchmark-data" type="application/json">{{.GPUBenchmarkData}}</script>
+				<div class="gpu-benchmark-controls">
+					<div class="gpu-slider-row">
+						<div id="gpu-size-control">
+							<output id="gpu-size-label" for="gpu-size"></output>
+							<input id="gpu-size" class="pure-slider" type="range" min="0" max="0" value="0" step="1" aria-label="System size">
+						</div>
+						<button id="compare-gpus" class="pure-button" type="button" disabled>Compare selected</button>
+					</div>
+				</div>
+				<div id="gpu-size-view" class="gpu-chart">
+					<canvas id="gpu-size-chart" aria-label="GPU performance at selected system size"></canvas>
+				</div>
+				<div id="gpu-comparison-view" class="gpu-chart" hidden>
+					<canvas id="gpu-comparison-chart" aria-label="GPU performance as a function of system size"></canvas>
+				</div>
+				<noscript>This interactive GPU benchmark requires JavaScript.</noscript>
+			</div>
 			<figcaption>
-				mumax<sup>3</sup> GPU perfomance for 2D simulations containing 4 million cells. <br>
+				mumax<sup>3</sup> performance for 2D simulations. <br>
+				Click or drag over bars to select or deselect GPUs.
+				Choose "Compare selected" to view their performance across system sizes.
+				Error bars and shaded bands show one standard deviation where repeated measurements are available. <br>
 				We gratefully acknowledge <a href="https://www.vscentrum.be/">Vlaams Supercomputer Centrum (VSC)</a> (A100,H200) and <a href="https://www.ugent.be/hpc/en">Ghent University HPC</a> (A100,V100,H100) for providing computational resources used in these benchmarks.
 			</figcaption>
 		</figure>
 
 	</div>
 
+	<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+	<script defer src="gpus.js"></script>
 
 
 	<hr />

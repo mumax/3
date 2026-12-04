@@ -1,95 +1,177 @@
 package main
 
 import (
-	"bytes"
-	"encoding/xml"
+	"encoding/json"
 	"fmt"
+	"math"
 	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
 )
 
-// Injects a <style> tag into the <svg> element of an SVG file.
-func postProcessGPUsSVG() {
-	SVGpath := "static/gpus.svg"
+type gpuBenchmark struct {
+	Name       string           `json:"name"`
+	Benchmarks []gpuMeasurement `json:"benchmarks"`
+}
 
-	if err := injectStyleTag(SVGpath); err != nil {
-		fmt.Printf("Error injecting style tag into gpus.svg: %v\n", err)
-		return
+type gpuMeasurement struct {
+	Cells      int64   `json:"cells"`
+	Throughput float64 `json:"throughput"`
+	StdDev     float64 `json:"stdDev"`
+	Samples    int     `json:"samples"`
+}
+
+func generateGPUBenchmarkJSON(outputPath string) error {
+	gpus, err := loadGPUBenchmarks("../bench/gpus.txt", "../bench/gpus")
+	if err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
+		return fmt.Errorf("create GPU benchmark output directory: %w", err)
+	}
+	output, err := os.Create(outputPath)
+	if err != nil {
+		return fmt.Errorf("create GPU benchmark data: %w", err)
+	}
+	defer output.Close()
+
+	encoder := json.NewEncoder(output)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(gpus); err != nil {
+		return fmt.Errorf("encode GPU benchmark data: %w", err)
+	}
+	return nil
+}
+
+func loadGPUBenchmarks(masterPath, detailDir string) ([]gpuBenchmark, error) {
+	gpuByName := make(map[string]*gpuBenchmark)
+	measurements := make(map[string]map[int64][]float64)
+
+	master, err := os.ReadFile(masterPath)
+	if err != nil {
+		return nil, fmt.Errorf("read GPU benchmark list %q: %w", masterPath, err)
+	}
+	for lineNumber, line := range strings.Split(string(master), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		nameStart := strings.Index(line, `"`)
+		nameEnd := strings.LastIndex(line, `"`)
+		if nameStart < 0 || nameEnd <= nameStart {
+			return nil, fmt.Errorf("%s:%d: missing GPU name", masterPath, lineNumber+1)
+		}
+		fields := strings.Fields(line[:nameStart])
+		if len(fields) < 2 {
+			return nil, fmt.Errorf("%s:%d: expected cell count and throughput", masterPath, lineNumber+1)
+		}
+		cells, throughput, err := parseMeasurement(fields[0], fields[1])
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: %w", masterPath, lineNumber+1, err)
+		}
+		name := line[nameStart+1 : nameEnd]
+		ensureGPU(name, gpuByName, measurements)
+		addMeasurement(name, cells, throughput, measurements)
+	}
+
+	files, err := os.ReadDir(detailDir)
+	if err != nil {
+		return nil, fmt.Errorf("read detailed GPU benchmarks %q: %w", detailDir, err)
+	}
+	for _, file := range files {
+		if file.IsDir() || filepath.Ext(file.Name()) != ".txt" {
+			continue
+		}
+		name := strings.TrimSuffix(file.Name(), filepath.Ext(file.Name()))
+		path := filepath.Join(detailDir, file.Name())
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read detailed GPU benchmark %q: %w", path, err)
+		}
+		ensureGPU(name, gpuByName, measurements)
+		for lineNumber, line := range strings.Split(string(content), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			if len(fields) < 2 {
+				return nil, fmt.Errorf("%s:%d: expected cell count and throughput", path, lineNumber+1)
+			}
+			cells, throughput, err := parseMeasurement(fields[0], fields[1])
+			if err != nil {
+				return nil, fmt.Errorf("%s:%d: %w", path, lineNumber+1, err)
+			}
+			addMeasurement(name, cells, throughput, measurements)
+		}
+	}
+
+	result := make([]gpuBenchmark, 0, len(gpuByName))
+	for key, gpu := range gpuByName {
+		for cells, values := range measurements[key] {
+			mean, stdDev := summarizeMeasurements(values)
+			gpu.Benchmarks = append(gpu.Benchmarks, gpuMeasurement{
+				Cells:      cells,
+				Throughput: mean,
+				StdDev:     stdDev,
+				Samples:    len(values),
+			})
+		}
+		sort.Slice(gpu.Benchmarks, func(i, j int) bool {
+			return gpu.Benchmarks[i].Cells < gpu.Benchmarks[j].Cells
+		})
+		result = append(result, *gpu)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return strings.ToLower(result[i].Name) < strings.ToLower(result[j].Name)
+	})
+	return result, nil
+}
+
+func ensureGPU(name string, gpus map[string]*gpuBenchmark, measurements map[string]map[int64][]float64) {
+	key := strings.ToLower(name)
+	if _, exists := gpus[key]; !exists {
+		gpu := &gpuBenchmark{Name: name}
+		gpus[key] = gpu
+	}
+	if measurements[key] == nil {
+		measurements[key] = make(map[int64][]float64)
 	}
 }
 
-// Add <style> tag
-func injectStyleTag(SVGpath string) error {
-	// Define the style to inject
-	styleTag := `
-<style type="text/css">
-	polygon {
-		transition: fill 0.3s linear;
+func addMeasurement(name string, cells int64, throughput float64, measurements map[string]map[int64][]float64) {
+	key := strings.ToLower(name)
+	measurements[key][cells] = append(measurements[key][cells], throughput)
+}
+
+func summarizeMeasurements(values []float64) (float64, float64) {
+	mean := 0.0
+	for _, value := range values {
+		mean += value
 	}
-	polygon:hover {
-		fill:rgb(37,0,53);
-		transition: fill 0s;
+	mean /= float64(len(values))
+
+	if len(values) < 2 {
+		return mean, 0
 	}
-</style>`
-
-	// Read the SVG file
-	content, err := os.ReadFile(SVGpath)
-	if err != nil {
-		return fmt.Errorf("error reading SVG file: %w", err)
+	sumSquaredDeviations := 0.0
+	for _, value := range values {
+		difference := value - mean
+		sumSquaredDeviations += difference * difference
 	}
+	return mean, math.Sqrt(sumSquaredDeviations / float64(len(values)-1))
+}
 
-	// Create a buffer to write the modified content
-	var buffer bytes.Buffer
-	decoder := xml.NewDecoder(bytes.NewReader(content))
-
-	styleInjected := false
-
-	for {
-		// Read each token
-		token, err := decoder.Token()
-		if err != nil {
-			if err.Error() == "EOF" {
-				break
-			}
-			return fmt.Errorf("error reading SVG tokens: %w", err)
-		}
-
-		// Process tokens and write directly to the buffer
-		switch t := token.(type) {
-		case xml.ProcInst:
-			// Write the XML declaration
-			buffer.WriteString(fmt.Sprintf("<?%s %s?>\n", t.Target, string(t.Inst)))
-
-		case xml.StartElement:
-			// Write the <svg> tag
-			buffer.WriteString("<" + t.Name.Local)
-			for _, attr := range t.Attr {
-				buffer.WriteString(fmt.Sprintf(` %s="%s"`, attr.Name.Local, attr.Value))
-			}
-			buffer.WriteString(">")
-
-			// Inject the style immediately after the <svg> tag
-			if t.Name.Local == "svg" && !styleInjected {
-				buffer.WriteString(styleTag)
-				styleInjected = true
-			}
-
-		case xml.EndElement:
-			// Write end elements
-			buffer.WriteString(fmt.Sprintf("</%s>", t.Name.Local))
-
-		case xml.CharData:
-			// Write character data
-			buffer.WriteString(string(t))
-
-		default:
-			return fmt.Errorf("unexpected token type: %T", token)
-		}
+func parseMeasurement(cellsText, throughputText string) (int64, float64, error) {
+	cellsValue, err := strconv.ParseFloat(cellsText, 64)
+	if err != nil || math.IsNaN(cellsValue) || math.IsInf(cellsValue, 0) || cellsValue <= 0 {
+		return 0, 0, fmt.Errorf("invalid cell count %q", cellsText)
 	}
-
-	// Write the modified content back to the file
-	if err := os.WriteFile(SVGpath, buffer.Bytes(), 0644); err != nil {
-		return fmt.Errorf("error writing modified SVG file: %w", err)
+	throughput, err := strconv.ParseFloat(throughputText, 64)
+	if err != nil || math.IsNaN(throughput) || math.IsInf(throughput, 0) || throughput <= 0 {
+		return 0, 0, fmt.Errorf("invalid throughput %q", throughputText)
 	}
-
-	return nil
+	return int64(math.Round(cellsValue)), throughput, nil
 }

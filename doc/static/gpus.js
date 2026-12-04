@@ -4,6 +4,7 @@
 	const status = document.getElementById("gpu-benchmark-status");
 	const sizeSlider = document.getElementById("gpu-size");
 	const sizeLabel = document.getElementById("gpu-size-label");
+	const sizeSliderWhole = document.getElementById("gpu-size-control");
 	const compareButton = document.getElementById("compare-gpus");
 	const sizeView = document.getElementById("gpu-size-view");
 	const comparisonView = document.getElementById("gpu-comparison-view");
@@ -177,6 +178,7 @@
 			sizeView.hidden = comparing;
 			comparisonView.hidden = !comparing;
 			compareButton.textContent = comparing ? "Show all GPUs" : "Compare selected";
+			sizeSliderWhole.style.visibility = comparing ? "hidden" : "visible";
 			updateCharts();
 			if (comparing) { lineChart.resize(); } else { sizeChart.resize(); }
 		});

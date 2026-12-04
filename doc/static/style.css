@@ -99,7 +99,7 @@ select {
     gap: 1rem;
 }
 
-.gpu-size-control {
+#gpu-size-control {
     position: relative;
     flex: 1;
     min-width: 180px;

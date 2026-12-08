@@ -122,7 +122,7 @@ Click on the arrows below to expand the installation instructions:<br><sub><sup>
 
 <details><summary><b><i>Build for AMD GPUs</i></b> (ROCm/HIP, instead of CUDA)</summary>
 
-mumax³ also runs on AMD GPUs through an additive, opt-in HIP backend; the CUDA path is unchanged and remains the default. Instead of the NVIDIA driver and CUDA toolkit, install [ROCm](https://rocm.docs.amd.com/projects/install-on-linux/en/latest/) (the HIP runtime and headers; ROCm 7.2 or newer is recommended). ***Go*** and a ***C*** compiler are still required, as above.
+mumax³ also runs on AMD GPUs through an additive, opt-in HIP backend; the CUDA path is unchanged and remains the default. Instead of the NVIDIA driver and CUDA toolkit, install [ROCm](https://rocm.docs.amd.com/projects/install-on-linux/en/latest/) (the HIP runtime and headers; ROCm 10.1 or newer is recommended, since the committed kernel images are built with ROCm 10.2). ***Go*** and a ***C*** compiler are still required, as above.
 
 Once ROCm, Go and C are in place, follow the *Building from source* steps below to clone the repository and initialise the Go module, then build the HIP backend instead of running `make`:
 

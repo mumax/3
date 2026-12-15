@@ -25,6 +25,7 @@ var (
 	LastTorque              float64                      // maxTorque of last time step
 	NSteps, NUndone, NEvals int                          // number of good steps, undone steps
 	FixDt                   float64                      // fixed time step?
+	ExactOutputTimes        bool                         // shorten steps so autosave/table output lands on exact multiples of its period
 	stepper                 Stepper                      // generic step, can be EulerStep, HeunStep, etc
 	solvertype              int
 )
@@ -42,6 +43,7 @@ func init() {
 	DeclVar("MaxErr", &MaxErr, "Maximum error per step the solver can tolerate (default = 1e-5)")
 	DeclVar("Headroom", &Headroom, "Solver headroom (default = 0.8)")
 	DeclVar("FixDt", &FixDt, "Set a fixed time step, 0 disables fixed step (which is the default)")
+	DeclVar("ExactOutputTimes", &ExactOutputTimes, "Shorten time steps so AutoSave, AutoSnapshot and TableAutoSave output lands on exact multiples of its period (default = false). Only for SetSolver(3), (5) and (6), Temp = 0 and FixDt = 0; otherwise ignored. Costs about one extra step per output time; a period shorter than the time step forces small steps.")
 	DeclFunc("Exit", Exit, "Exit from the program")
 	SetSolver(DORMANDPRINCE)
 	_ = NewScalarValue("dt", "s", "Time Step", func() float64 { return Dt_si })
@@ -172,6 +174,9 @@ func Steps(n int) {
 // Runs as long as condition returns true, saves output.
 func RunWhile(condition func() bool) {
 	SanityCheck()
+	if ExactOutputTimes && !exactOutputActive() {
+		util.Log("Note: ExactOutputTimes ignored: needs SetSolver(3), (5) or (6), Temp = 0 and FixDt = 0")
+	}
 	pause = false // may be set by <-Inject
 	const output = true
 	stepper.Free() // start from a clean state
@@ -199,13 +204,45 @@ func RunInteractive() {
 
 // take one time step
 func step(output bool) {
-	stepper.Step()
+	if output && exactOutputActive() {
+		stepToNextEvent()
+	} else {
+		stepper.Step()
+	}
 	for _, f := range postStep {
 		f()
 	}
 	if output {
 		DoOutput()
 	}
+}
+
+// ExactOutputTimes is enabled for these solvers only, at zero temperature.
+// The solver must take the step given by Dt_si and keep it for the whole step: not with
+// FixDt (overwrites Dt_si) or Euler (picks its own dt). Heun and RK4 would also qualify,
+// but are left out to limit the scope.
+func exactOutputActive() bool {
+	return ExactOutputTimes && FixDt == 0 && Temp.isZero() &&
+		(solvertype == BOGACKISHAMPINE || solvertype == DORMANDPRINCE || solvertype == FEHLBERG)
+}
+
+// Take one step, shortened if needed so it ends exactly on the next output time (or Run end).
+// After an accepted shortened step, the time step is restored, so the cut does not slow down later steps.
+func stepToNextEvent() {
+	next := nextEventTime()
+	if Time+Dt_si < next {
+		stepper.Step() // does not reach the event: normal step
+		return
+	}
+	dtNatural := Dt_si
+	Dt_si = next - Time
+	n := NSteps
+	stepper.Step()
+	if NSteps > n { // accepted
+		Time = next                        // snap: t0+(next-t0) is not always == next in float64
+		Dt_si = math.Max(Dt_si, dtNatural) // revert to the step size before the cut
+	}
+	// rejected: Time is back at t0 and the solver shrank Dt_si; the next call checks again.
 }
 
 // Register function f to be called after every time step.

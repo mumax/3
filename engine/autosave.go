@@ -2,7 +2,10 @@ package engine
 
 // Bookkeeping for auto-saving quantities at given intervals.
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 var (
 	output  = make(map[Quantity]*autosave) // when to save quantities
@@ -10,8 +13,8 @@ var (
 )
 
 func init() {
-	DeclFunc("AutoSave", AutoSave, "Auto save space-dependent quantity every period (s).")
-	DeclFunc("AutoSnapshot", AutoSnapshot, "Auto save image of quantity every period (s).")
+	DeclFunc("AutoSave", AutoSave, "Auto save space-dependent quantity every period (s). See ExactOutputTimes.")
+	DeclFunc("AutoSnapshot", AutoSnapshot, "Auto save image of quantity every period (s). See ExactOutputTimes.")
 }
 
 // Periodically called by run loop to save everything that's needed at this time.
@@ -62,8 +65,49 @@ type autosave struct {
 	save   func(Quantity) // called to do the actual save
 }
 
+// relative tolerance on output times: schedules that coincide up to rounding
+// (e.g. 10*1e-12 vs 1e-11) count as the same time.
+const outputTol = 1e-12
+
+// time of the next scheduled save (count = -1 gives start, so there is a save at t = start)
+func (a *autosave) next() float64 {
+	return a.start + float64(a.count+1)*a.period
+}
+
+// earliest output time or Run end ahead of Time, +Inf if none.
+// within a cluster of times equal up to rounding, returns the largest,
+// so that all of them count as reached once Time is snapped to it.
+func nextEventTime() float64 {
+	var ev []float64
+	if Time < alarm {
+		ev = append(ev, alarm)
+	}
+	for _, a := range output {
+		if a.period != 0 {
+			ev = append(ev, a.next())
+		}
+	}
+	if Table.period != 0 {
+		ev = append(ev, Table.next())
+	}
+	lo := math.Inf(1)
+	for _, e := range ev {
+		if e > Time+outputTol*math.Abs(e) && e < lo {
+			lo = e
+		}
+	}
+	t := lo
+	for _, e := range ev {
+		if e > t && e <= lo+outputTol*math.Abs(lo) {
+			t = e
+		}
+	}
+	return t
+}
+
 // returns true when the time is right to save.
+// uses the same expression as next(), so a Time snapped to next() always passes.
 func (a *autosave) needSave() bool {
-	t := Time - a.start
-	return a.period != 0 && t-float64(a.count)*a.period >= a.period
+	n := a.next()
+	return a.period != 0 && Time >= n-outputTol*math.Abs(n)
 }
